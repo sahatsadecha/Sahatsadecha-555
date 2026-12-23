@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>PlantCare AI - ผู้ช่วยดูแลต้นไม้</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#16a34a">
+  <link rel="apple-touch-icon" href="icon-512.png">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Prompt', sans-serif; background-color: #f4f7f4; }
+    .scan-line {
+      position: absolute; left: 0; width: 100%; height: 4px;
+      background: linear-gradient(90deg, transparent, #22c55e, transparent);
+      box-shadow: 0 0 12px #22c55e;
+      animation: scan 2s infinite linear;
+    }
+    @keyframes scan { 0% { top: 0%; } 50% { top: 98%; } 100% { top: 0%; } }
+  </style>
+</head>
+<body class="text-gray-800 pb-20">
+  <header class="bg-green-600 text-white p-4 shadow-md sticky top-0 z-10">
+    <div class="max-w-md mx-auto flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <span class="text-2xl">🌿</span>
+        <h1 class="text-xl font-bold">PlantCare AI</h1>
+      </div>
+      <span class="text-xs bg-green-700 px-2.5 py-1 rounded-full">สวนของฉัน + แจ้งเตือน</span>
+    </div>
+  </header>
+
+  <main class="max-w-md mx-auto p-4 space-y-5">
+    <!-- แจ้งเตือนวันนี้ -->
+    <section id="alertBanner" class="hidden bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-900">
+      <div class="font-bold mb-1">⏰ ต้นไม้ที่ถึงกำหนดดูแล</div>
+      <ul id="alertList" class="list-disc pl-5 text-xs space-y-1"></ul>
+    </section>
+
+    <!-- ถ่ายรูป / วิเคราะห์ -->
+    <section class="bg-white rounded-2xl p-5 shadow-sm border border-green-100 text-center space-y-4">
+      <div id="previewContainer" class="relative w-full h-60 bg-green-50 rounded-xl border-2 border-dashed border-green-300 flex flex-col items-center justify-center overflow-hidden">
+        <div id="placeholderText" class="text-green-700 space-y-1 p-4">
+          <div class="text-4xl">📸</div>
+          <p class="font-medium">ถ่ายรูปหรือเลือกรูปใบไม้</p>
+        </div>
+        <img id="imagePreview" class="hidden w-full h-full object-cover" alt="ตัวอย่างรูปต้นไม้">
+        <div id="scanEffect" class="hidden scan-line"></div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <label class="cursor-pointer bg-green-600 hover:bg-green-700 text-white font-medium py-3 px-4 rounded-xl flex items-center justify-center gap-2">
+          <span>📷 ถ่ายรูป</span>
+          <input type="file" id="cameraInput" accept="image/*" capture="environment" class="hidden">
+        </label>
+        <label class="cursor-pointer bg-emerald-50 hover:bg-emerald-100 text-green-700 border border-green-200 font-medium py-3 px-4 rounded-xl flex items-center justify-center gap-2">
+          <span>🖼️ เลือกรูป</span>
+          <input type="file" id="galleryInput" accept="image/*" class="hidden">
+        </label>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 text-left text-xs">
+        <label class="bg-gray-50 p-2.5 rounded-xl border">
+          รดน้ำทุก (วัน)
+          <input type="number" id="waterInterval" value="3" min="1" class="mt-1 w-full bg-white border rounded-lg px-2 py-1">
+        </label>
+        <label class="bg-gray-50 p-2.5 rounded-xl border">
+          ใส่ปุ๋ยทุก (วัน)
+          <input type="number" id="fertilizerInterval" value="14" min="1" class="mt-1 w-full bg-white border rounded-lg px-2 py-1">
+        </label>
+      </div>
+
+      <button id="analyzeBtn" disabled class="w-full bg-gray-300 text-gray-500 font-semibold py-3.5 rounded-xl">
+        🔍 วิเคราะห์ & บันทึกลง Supabase
+      </button>
+    </section>
+
+    <div id="loadingBox" class="hidden bg-white rounded-2xl p-5 shadow-sm text-center text-sm text-green-800">
+      กำลังวิเคราะห์และอัปโหลดข้อมูล...
+    </div>
+
+    <!-- ผลวิเคราะห์ -->
+    <section id="resultSection" class="hidden bg-white rounded-2xl p-5 shadow-md border border-green-100 space-y-3">
+      <div class="flex justify-between items-start">
+        <div>
+          <span id="healthBadge" class="inline-block text-xs font-semibold px-2.5 py-1 rounded-full mb-1"></span>
+          <h2 id="plantName" class="text-xl font-bold"></h2>
+          <p id="sciName" class="text-xs italic text-gray-500"></p>
+        </div>
+        <button id="saveSupabaseBtn" class="bg-green-600 hover:bg-green-700 text-white text-xs font-semibold px-3 py-2 rounded-lg">
+          + บันทึกลงสวน
+        </button>
+      </div>
+      <p id="plantSummary" class="text-sm text-gray-600 bg-gray-50 p-3 rounded-xl"></p>
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <div class="bg-blue-50 p-3 rounded-xl"><b>💧 น้ำ:</b> <span id="careWater"></span></div>
+        <div class="bg-amber-50 p-3 rounded-xl"><b>☀️ แดด:</b> <span id="careLight"></span></div>
+        <div class="bg-emerald-50 p-3 rounded-xl"><b>🌱 ดิน/ปุ๋ย:</b> <span id="careSoil"></span></div>
+        <div class="bg-rose-50 p-3 rounded-xl"><b>🩺 รักษา:</b> <span id="careHealth"></span></div>
+      </div>
+    </section>
+
+    <!-- รายการต้นไม้ในสวน -->
+    <section class="space-y-3">
+      <h3 class="font-bold text-gray-800">🏡 สวนของฉัน (<span id="gardenCount">0</span>)</h3>
+      <div id="gardenList" class="space-y-3"></div>
+    </section>
+  </main>
+
+  <script>
+    const GEMINI_API_KEY = "ใส่_GEMINI_API_KEY_ของคุณที่นี่";
+    const SUPABASE_URL = "https://fexkagmyoyesxbntzbbd.supabase.co";
+    const SUPABASE_ANON_KEY = "ใส่_SUPABASE_ANON_KEY_ของคุณที่นี่";
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let currentBlob = null;
+    let currentBase64 = null;
+    let currentAnalysis = null;
+
+    const cameraInput = document.getElementById('cameraInput');
+    const galleryInput = document.getElementById('galleryInput');
+    const imagePreview = document.getElementById('imagePreview');
+    const placeholderText = document.getElementById('placeholderText');
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const scanEffect = document.getElementById('scanEffect');
+    const loadingBox = document.getElementById('loadingBox');
+    const resultSection = document.getElementById('resultSection');
+
+    function handleImageUpload(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const maxW = 800;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          canvas.width = img.width * scale;
+          canvas.height = img.height * scale;
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          canvas.toBlob((blob) => { currentBlob = blob; }, 'image/jpeg', 0.8);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+          currentBase64 = dataUrl.split(',')[1];
+
+          imagePreview.src = dataUrl;
+          imagePreview.classList.remove('hidden');
+          placeholderText.classList.add('hidden');
+          analyzeBtn.disabled = false;
+          analyzeBtn.className = "w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-3.5 rounded-xl cursor-pointer";
+          resultSection.classList.add('hidden');
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    cameraInput.addEventListener('change', (e) => handleImageUpload(e.target.files[0]));
+    galleryInput.addEventListener('change', (e) => handleImageUpload(e.target.files[0]));
+
+    analyzeBtn.addEventListener('click', async () => {
+      if (!currentBase64) return;
+      analyzeBtn.disabled = true;
+      scanEffect.classList.remove('hidden');
+      loadingBox.classList.remove('hidden');
+
+      const prompt = `วิเคราะห์รูปภาพใบไม้/ต้นไม้นี้และตอบเป็น JSON ภาษาไทยเท่านั้น:
+      {"name":"","scientificName":"","healthStatus":"สุขภาพดี หรือ ควรดูแลเป็นพิเศษ หรือ พบอาการป่วย/โรคพืช","isHealthy":true,"summary":"","water":"","light":"","soil":"","treatment":""}`;
+
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: "image/jpeg", data: currentBase64 } }] }],
+            generationConfig: { response_mime_type: "application/json" }
+          })
+        });
+        const data = await res.json();
+        if (data.error) throw new Error(data.error.message);
+
+        currentAnalysis = JSON.parse(data.candidates[0].content.parts[0].text);
+        document.getElementById('plantName').textContent = currentAnalysis.name;
+        document.getElementById('sciName').textContent = currentAnalysis.scientificName;
+        document.getElementById('plantSummary').textContent = currentAnalysis.summary;
+        document.getElementById('careWater').textContent = currentAnalysis.water;
+        document.getElementById('careLight').textContent = currentAnalysis.light;
+        document.getElementById('careSoil').textContent = currentAnalysis.soil;
+        document.getElementById('careHealth').textContent = currentAnalysis.treatment;
+
+        const badge = document.getElementById('healthBadge');
+        badge.textContent = currentAnalysis.healthStatus;
+        badge.className = currentAnalysis.isHealthy
+          ? "inline-block text-xs font-semibold px-2.5 py-1 rounded-full mb-1 bg-green-100 text-green-800"
+          : "inline-block text-xs font-semibold px-2.5 py-1 rounded-full mb-1 bg-amber-100 text-amber-800";
+
+        resultSection.classList.remove('hidden');
+      } catch (err) {
+        alert("วิเคราะห์ไม่สำเร็จ: " + err.message);
+      } finally {
+        scanEffect.classList.add('hidden');
+        loadingBox.classList.add('hidden');
+        analyzeBtn.disabled = false;
+      }
+    });
+
+    document.getElementById('saveSupabaseBtn').addEventListener('click', async () => {
+      if (!currentAnalysis || !currentBlob) return;
+      try {
+        const fileName = `${Date.now()}.jpg`;
+        const { error: uploadErr } = await sb.storage.from('plant-images').upload(fileName, currentBlob, { contentType: 'image/jpeg' });
+        if (uploadErr) throw uploadErr;
+
+        const { data: pub } = sb.storage.from('plant-images').getPublicUrl(fileName);
+        const nowIso = new Date().toISOString();
+        const waterDays = Number(document.getElementById('waterInterval').value) || 3;
+        const fertDays = Number(document.getElementById('fertilizerInterval').value) || 14;
+
+        const { data: plant, error: plantErr } = await sb.from('plants').insert({
+          plant_name: currentAnalysis.name,
+          species: currentAnalysis.scientificName,
+          image_url: pub.publicUrl,
+          water_interval_days: waterDays,
+          fertilizer_interval_days: fertDays,
+          last_watered_at: nowIso,
+          last_fertilized_at: nowIso
+        }).select().single();
+        if (plantErr) throw plantErr;
+
+        await sb.from('diagnosis_logs').insert({
+          plant_id: plant.id,
+          image_url: pub.publicUrl,
+          health_status: currentAnalysis.healthStatus,
+          summary: currentAnalysis.summary,
+          treatment: currentAnalysis.treatment
+        });
+
+        alert("บันทึกลง Supabase เรียบร้อยแล้ว!");
+        loadGarden();
+      } catch (err) {
+        alert("บันทึกไม่สำเร็จ: " + err.message);
+      }
+    });
+
+    function daysLeft(lastDate, interval) {
+      if (!lastDate) return 0;
+      const due = new Date(lastDate).getTime() + interval * 86400000;
+      return Math.ceil((due - Date.now()) / 86400000);
+    }
+
+    window.markCare = async function(plantId, type) {
+      const nowIso = new Date().toISOString();
+      const updateField = type === 'water' ? { last_watered_at: nowIso } : { last_fertilized_at: nowIso };
+      await sb.from('plants').update(updateField).eq('id', plantId);
+      await sb.from('care_logs').insert({ plant_id: plantId, action_type: type });
+      loadGarden();
+    };
+
+    async function loadGarden() {
+      const { data: plants, error } = await sb.from('plants').select('*').order('created_at', { ascending: false });
+      if (error) return;
+
+      document.getElementById('gardenCount').textContent = plants.length;
+      const alerts = [];
+
+      const list = document.getElementById('gardenList');
+      list.innerHTML = plants.map((p) => {
+        const wLeft = daysLeft(p.last_watered_at, p.water_interval_days);
+        const fLeft = daysLeft(p.last_fertilized_at, p.fertilizer_interval_days);
+        if (wLeft <= 0) alerts.push(`${p.plant_name}: ถึงเวลารดน้ำแล้ว`);
+        if (fLeft <= 0) alerts.push(`${p.plant_name}: ถึงเวลาใส่ปุ๋ยแล้ว`);
+
+        return `
+          <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-gray-100 space-y-2.5">
+            <div class="flex items-center gap-3">
+              <img src="${p.image_url || ''}" class="w-16 h-16 rounded-xl object-cover bg-gray-100">
+              <div class="flex-1 min-w-0">
+                <h4 class="font-bold text-sm truncate">${p.plant_name}</h4>
+                <p class="text-xs text-gray-500">💧 รดน้ำอีก ${wLeft <= 0 ? 'วันนี้!' : wLeft + ' วัน'} • 🌱 ปุ๋ยอีก ${fLeft <= 0 ? 'วันนี้!' : fLeft + ' วัน'}</p>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="markCare('${p.id}', 'water')" class="bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold py-2 rounded-lg">💧 รดน้ำแล้ว</button>
+              <button onclick="markCare('${p.id}', 'fertilize')" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold py-2 rounded-lg">🌱 ใส่ปุ๋ยแล้ว</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const banner = document.getElementById('alertBanner');
+      const alertList = document.getElementById('alertList');
+      if (alerts.length > 0) {
+        alertList.innerHTML = alerts.map((a) => `<li>${a}</li>`).join('');
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    loadGarden();
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  </script>
+</body>
+</html>
